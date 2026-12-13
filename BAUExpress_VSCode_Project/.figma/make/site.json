@@ -1,0 +1,10 @@
+{
+  "description": "RTU students can browse and order uniforms and books, print order slips, upload cashier-stamped payment proof, and track orders for pickup.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
