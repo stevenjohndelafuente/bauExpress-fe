@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ChevronLeft, ShoppingCart } from "lucide-react";
@@ -50,7 +51,9 @@ export default function ItemPage() {
                 src={p.image}
                 alt=""
                 className={`aspect-square w-full rounded border object-cover ${i === 0 ? "border-rtu-gold ring-2 ring-rtu-gold/40" : "border-line opacity-70"}`}
-                style={{ objectPosition: ["50% 50%", "20% 30%", "80% 40%", "50% 90%"][i] }}
+                style={{
+                  objectPosition: ["50% 50%", "20% 30%", "80% 40%", "50% 90%"][i],
+                }}
               />
             ))}
           </div>
@@ -67,7 +70,11 @@ export default function ItemPage() {
               </span>
             )}
           </div>
-          <h1 className="mt-2 text-3xl font-extrabold leading-tight text-ink">{p.name}</h1>
+
+          <h1 className="mt-2 text-3xl font-extrabold leading-tight text-ink">
+            {p.name}
+          </h1>
+
           <div className="mt-1 text-sm text-muted">
             {p.sold} ordered · {totalStock > 0 ? `${totalStock} pcs available` : "Out of stock"}
           </div>
@@ -140,8 +147,11 @@ export default function ItemPage() {
             store.notify("Added to cart");
             setOpen(false);
           }}
-          onCheckout={(size, qty) => {
-            const id = store.placeOrder([{ productId: p.id, size, qty }]);
+          onCheckout={async (size, qty) => {
+            const id = await store.placeOrder([
+              { productId: p.id, size, qty },
+            ]);
+
             navigate(`/orders/${id}/slip`);
           }}
         />

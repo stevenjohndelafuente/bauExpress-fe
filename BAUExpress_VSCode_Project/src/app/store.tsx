@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useCallback,
@@ -16,13 +17,8 @@ import {
   type Product,
   type User,
 } from "../data";
-import { newOrderId } from "../lib/format";
-
-/**
- * Front-end only "database" for the prototype. Everything is kept in one
- * state object and saved to localStorage, so the demo survives a refresh.
- * Replace these functions with API calls when the backend is ready.
- */
+import { fetchProducts } from "../lib/products";
+import { createOrder } from "../lib/orders";
 
 const STORAGE_KEY = "baoexpress-demo-v1";
 
@@ -42,14 +38,21 @@ const freshState = (): State => ({
   products: initialProducts,
 });
 
-// Bundled image URLs can change between builds, so refresh them from the catalog on load.
+// Refresh bundled image URLs when loading saved products and orders.
 const catalogImage = new Map(initialProducts.map((p) => [p.id, p.image]));
+
 const withFreshImages = (s: State): State => ({
   ...s,
-  products: s.products.map((p) => ({ ...p, image: catalogImage.get(p.id) ?? p.image })),
+  products: s.products.map((p) => ({
+    ...p,
+    image: catalogImage.get(p.id) ?? p.image,
+  })),
   orders: s.orders.map((o) => ({
     ...o,
-    items: o.items.map((i) => ({ ...i, image: catalogImage.get(i.productId) ?? i.image })),
+    items: o.items.map((i) => ({
+      ...i,
+      image: catalogImage.get(i.productId) ?? i.image,
+    })),
     slipImage: o.slipImage?.startsWith("blob:") ? undefined : o.slipImage,
   })),
 });
@@ -57,10 +60,17 @@ const withFreshImages = (s: State): State => ({
 function loadState(): State {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return withFreshImages({ ...freshState(), ...JSON.parse(raw) });
+
+    if (raw) {
+      return withFreshImages({
+        ...freshState(),
+        ...JSON.parse(raw),
+      });
+    }
   } catch {
-    /* ignore broken storage */
+    // Ignore broken storage.
   }
+
   return freshState();
 }
 
@@ -69,107 +79,225 @@ const now = () => new Date().toISOString();
 function useStoreValue() {
   const [state, setState] = useState<State>(loadState);
   const [toast, setToast] = useState("");
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState("");
 
+  // Save application state to localStorage.
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      /* storage full: keep working in memory */
+      // Keep working in memory if storage is full.
     }
   }, [state]);
 
+  // Fetch products from the backend.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadProducts() {
+      try {
+        setProductsLoading(true);
+        setProductsError("");
+
+        const apiProducts = await fetchProducts();
+
+        if (!cancelled) {
+          setState((current) => ({
+            ...current,
+            products: apiProducts,
+          }));
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setProductsError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load products.",
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setProductsLoading(false);
+        }
+      }
+    }
+
+    loadProducts();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Automatically clear notifications.
   useEffect(() => {
     if (!toast) return;
+
     const t = setTimeout(() => setToast(""), 2400);
+
     return () => clearTimeout(t);
   }, [toast]);
 
   const patch = useCallback(
-    (fn: (s: State) => Partial<State>) => setState((s) => ({ ...s, ...fn(s) })),
+    (fn: (s: State) => Partial<State>) =>
+      setState((s) => ({ ...s, ...fn(s) })),
     [],
   );
 
   return useMemo(() => {
-    const findProduct = (id: string) => state.products.find((p) => p.id === id);
-    const findOrder = (id: string) => state.orders.find((o) => o.id === id);
+    const findProduct = (id: string) =>
+      state.products.find((p) => p.id === id);
 
-    // Stock is reserved on checkout (-1) and returned on cancel (+1).
-    const adjustStock = (products: Product[], items: OrderItem[], sign: 1 | -1) =>
+    const findOrder = (id: string) =>
+      state.orders.find((o) => o.id === id);
+
+    // Stock is reserved on checkout (-1) and returned on cancellation (+1).
+    const adjustStock = (
+      products: Product[],
+      items: OrderItem[],
+      sign: 1 | -1,
+    ) =>
       products.map((p) => ({
         ...p,
         variants: p.variants.map((v) => {
           const qty = items
-            .filter((i) => i.productId === p.id && i.size === v.size)
+            .filter(
+              (i) => i.productId === p.id && i.size === v.size,
+            )
             .reduce((n, i) => n + i.qty, 0);
-          return qty ? { ...v, stock: Math.max(0, v.stock + sign * qty) } : v;
+
+          return qty
+            ? { ...v, stock: Math.max(0, v.stock + sign * qty) }
+            : v;
         }),
       }));
 
     const updateOrder = (id: string, changes: Partial<Order>) =>
-      patch((s) => ({ orders: s.orders.map((o) => (o.id === id ? { ...o, ...changes } : o)) }));
+      patch((s) => ({
+        orders: s.orders.map((o) =>
+          o.id === id ? { ...o, ...changes } : o,
+        ),
+      }));
+
+    // Create an order through the backend.
+    const placeOrder = async (
+      items: CartItem[],
+      fromCart = false,
+    ): Promise<string> => {
+      if (!state.user) {
+        throw new Error("Please log in before placing an order.");
+      }
+
+      if (items.length === 0) {
+        throw new Error("Your cart is empty.");
+      }
+
+      // The backend validates stock and calculates the actual prices.
+      const backendOrder = await createOrder(items);
+
+      const currentUser = state.user;
+
+      // Convert the backend response into the frontend Order format.
+      const orderItems: OrderItem[] = backendOrder.items.map((item) => {
+        const product = state.products.find(
+          (p) => p.id === item.productId,
+        );
+
+        return {
+          productId: item.productId,
+          code: product?.code,
+          name: item.productName,
+          size: item.size || "Standard",
+          qty: item.quantity,
+          price: Number(item.unitPrice),
+          image: product?.image || "",
+        };
+      });
+
+      const order: Order = {
+        id: backendOrder.id,
+        createdAt: backendOrder.createdAt,
+        student: currentUser,
+        status: "to_pay",
+        items: orderItems,
+      };
+
+      // Update the frontend only after the backend confirms success.
+      patch((s) => ({
+        orders: [order, ...s.orders],
+        products: adjustStock(s.products, orderItems, -1),
+        cart: fromCart ? [] : s.cart,
+      }));
+
+      return backendOrder.id;
+    };
 
     return {
       ...state,
       toast,
+
+      // Product loading information.
+      productsLoading,
+      productsError,
+
       notify: setToast,
       findProduct,
       findOrder,
+
       myOrders: state.user
-        ? state.orders.filter((o) => o.student.studentNo === state.user!.studentNo)
+        ? state.orders.filter(
+            (o) => o.student.studentNo === state.user!.studentNo,
+          )
         : [],
 
       // ---- Student account ----
-      loginStudent: (user: User) => patch(() => ({ user })),
-      logoutStudent: () => patch(() => ({ user: null, cart: [] })),
-      updateUser: (user: User) => patch(() => ({ user })),
+      loginStudent: (user: User) =>
+        patch(() => ({ user })),
+
+      logoutStudent: () =>
+        patch(() => ({ user: null, cart: [] })),
+
+      updateUser: (user: User) =>
+        patch(() => ({ user })),
 
       // ---- Cart ----
       addToCart: (productId: string, size: string, qty: number) =>
         patch((s) => {
-          const i = s.cart.findIndex((x) => x.productId === productId && x.size === size);
-          if (i < 0) return { cart: [...s.cart, { productId, size, qty }] };
+          const i = s.cart.findIndex(
+            (x) => x.productId === productId && x.size === size,
+          );
+
+          if (i < 0) {
+            return {
+              cart: [...s.cart, { productId, size, qty }],
+            };
+          }
+
           return {
-            cart: s.cart.map((x, j) => (j === i ? { ...x, qty: Math.min(5, x.qty + qty) } : x)),
+            cart: s.cart.map((x, j) =>
+              j === i
+                ? { ...x, qty: Math.min(5, x.qty + qty) }
+                : x,
+            ),
           };
         }),
+
       setCartQty: (index: number, qty: number) =>
-        patch((s) => ({ cart: s.cart.map((x, j) => (j === index ? { ...x, qty } : x)) })),
+        patch((s) => ({
+          cart: s.cart.map((x, j) =>
+            j === index ? { ...x, qty } : x,
+          ),
+        })),
+
       removeFromCart: (index: number) =>
-        patch((s) => ({ cart: s.cart.filter((_, j) => j !== index) })),
+        patch((s) => ({
+          cart: s.cart.filter((_, j) => j !== index),
+        })),
 
       // ---- Orders (student) ----
-      /** Creates an order and returns its id. Pass `fromCart` to empty the cart. */
-      placeOrder: (items: CartItem[], fromCart = false): string => {
-        const id = newOrderId();
-        patch((s) => {
-          const orderItems: OrderItem[] = items.map((c) => {
-            const p = s.products.find((x) => x.id === c.productId)!;
-            const v = p.variants.find((x) => x.size === c.size)!;
-            return {
-              productId: p.id,
-              code: p.code,
-              name: p.name,
-              size: c.size,
-              qty: c.qty,
-              price: v.price,
-              image: p.image,
-            };
-          });
-          const order: Order = {
-            id,
-            createdAt: now(),
-            student: s.user!,
-            status: "to_pay",
-            items: orderItems,
-          };
-          return {
-            orders: [order, ...s.orders],
-            products: adjustStock(s.products, orderItems, -1),
-            cart: fromCart ? [] : s.cart,
-          };
-        });
-        return id;
-      },
+      placeOrder,
+
       uploadSlip: (id: string, slipImage: string) =>
         updateOrder(id, {
           status: "verifying",
@@ -177,23 +305,42 @@ function useStoreValue() {
           uploadedAt: now(),
           rejectReason: undefined,
         }),
+
       cancelOrder: (id: string, reason: string) =>
         patch((s) => {
           const o = s.orders.find((x) => x.id === id);
+
           if (!o || o.status === "cancelled") return {};
+
           return {
             products: adjustStock(s.products, o.items, 1),
             orders: s.orders.map((x) =>
-              x.id === id ? { ...x, status: "cancelled" as const, cancelReason: reason } : x,
+              x.id === id
+                ? {
+                    ...x,
+                    status: "cancelled" as const,
+                    cancelReason: reason,
+                  }
+                : x,
             ),
           };
         }),
 
       // ---- BAO staff ----
-      loginStaff: () => patch(() => ({ staffLoggedIn: true })),
-      logoutStaff: () => patch(() => ({ staffLoggedIn: false })),
+      loginStaff: () =>
+        patch(() => ({ staffLoggedIn: true })),
+
+      logoutStaff: () =>
+        patch(() => ({ staffLoggedIn: false })),
+
       approvePayment: (id: string, orNo: string) =>
-        updateOrder(id, { status: "to_claim", orNo, verifiedAt: now(), rejectReason: undefined }),
+        updateOrder(id, {
+          status: "to_claim",
+          orNo,
+          verifiedAt: now(),
+          rejectReason: undefined,
+        }),
+
       rejectSlip: (id: string, reason: string) =>
         updateOrder(id, {
           status: "to_pay",
@@ -201,27 +348,56 @@ function useStoreValue() {
           slipImage: undefined,
           uploadedAt: undefined,
         }),
-      markClaimed: (id: string) => updateOrder(id, { status: "claimed", claimedAt: now() }),
-      saveProduct: (p: Product) =>
-        patch((s) => ({ products: s.products.map((x) => (x.id === p.id ? p : x)) })),
-      addProduct: (p: Product) => patch((s) => ({ products: [p, ...s.products] })),
 
-      /** Restores the original sample data (handy before recording a demo). */
+      markClaimed: (id: string) =>
+        updateOrder(id, {
+          status: "claimed",
+          claimedAt: now(),
+        }),
+
+      saveProduct: (p: Product) =>
+        patch((s) => ({
+          products: s.products.map((x) =>
+            x.id === p.id ? p : x,
+          ),
+        })),
+
+      addProduct: (p: Product) =>
+        patch((s) => ({
+          products: [p, ...s.products],
+        })),
+
       resetDemo: () => setState(freshState()),
     };
-  }, [state, toast, patch]);
+  }, [
+    state,
+    toast,
+    patch,
+    productsLoading,
+    productsError,
+  ]);
 }
 
 type Store = ReturnType<typeof useStoreValue>;
+
 const StoreContext = createContext<Store | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useStoreValue();
-  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+
+  return (
+    <StoreContext.Provider value={value}>
+      {children}
+    </StoreContext.Provider>
+  );
 }
 
 export function useStore() {
   const ctx = useContext(StoreContext);
-  if (!ctx) throw new Error("useStore must be used inside <StoreProvider>");
+
+  if (!ctx) {
+    throw new Error("useStore must be used inside <StoreProvider>");
+  }
+
   return ctx;
 }
