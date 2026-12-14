@@ -19,6 +19,9 @@ export default function SlipPaper({ order, user }: { order: Order; user: User })
               ? "ORDER CANCELLED"
               : "ORDER SLIP";
 
+  const referenceNo = order.referenceNo || order.id;
+  const totalAmount = order.totalAmount ?? orderTotal(order);
+
   return (
     <article
       id="slip"
@@ -28,10 +31,10 @@ export default function SlipPaper({ order, user }: { order: Order; user: User })
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-6 py-5 md:px-8">
         <div className="flex items-center gap-3">
           <img
-          src="/rtu-logo.jpg"
-          alt="Rizal Technological University Logo"
-          className="h-14 w-14 shrink-0 rounded-full object-contain"
-        />
+            src="/rtu-logo.jpg"
+            alt="Rizal Technological University Logo"
+            className="h-14 w-14 shrink-0 rounded-full object-contain"
+          />
 
           <div>
             <h1 className="font-display text-base font-extrabold">
@@ -48,10 +51,10 @@ export default function SlipPaper({ order, user }: { order: Order; user: User })
 
         <div className="text-right">
           <p className="text-[9px] uppercase tracking-wider text-muted">
-            Reference No.
+            Official Order Reference
           </p>
           <p className="mt-1 font-mono text-sm font-bold">
-            {order.id}
+            {referenceNo}
           </p>
         </div>
       </header>
@@ -163,7 +166,7 @@ export default function SlipPaper({ order, user }: { order: Order; user: User })
                   Total amount to pay
                 </td>
                 <td className="px-3 py-3 text-right font-display text-base font-extrabold">
-                  {peso(orderTotal(order))}
+                  {peso(totalAmount)}
                 </td>
               </tr>
             </tfoot>
