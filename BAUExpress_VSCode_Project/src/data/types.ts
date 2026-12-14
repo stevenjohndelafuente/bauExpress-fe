@@ -1,13 +1,16 @@
 export type Campus = "Pasig" | "Mandaluyong";
 
 export type User = {
+  id?: string;
   studentNo: string;
   firstName: string;
   middleName: string;
   lastName: string;
+  email?: string;
   campus: Campus;
   college: string;
   program: string;
+  role?: "STUDENT" | "STAFF";
 };
 
 export type Category = "Uniform" | "PE" | "Book";
