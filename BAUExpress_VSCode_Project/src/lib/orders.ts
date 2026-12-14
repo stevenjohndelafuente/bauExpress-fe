@@ -33,7 +33,18 @@ type CreateOrderResponse = {
   };
 };
 
-export async function createOrder(items: CartItem[]): Promise<BackendOrder> {
+type MyOrdersResponse = {
+  success: boolean;
+  count: number;
+  data: {
+    orders: BackendOrder[];
+  };
+};
+
+// Create a new student order
+export async function createOrder(
+  items: CartItem[],
+): Promise<BackendOrder> {
   const response = await apiRequest<CreateOrderResponse>("/orders", {
     method: "POST",
     body: JSON.stringify({
@@ -46,4 +57,13 @@ export async function createOrder(items: CartItem[]): Promise<BackendOrder> {
   });
 
   return response.data.order;
+}
+
+// Retrieve orders belonging to the logged-in student
+export async function fetchMyOrders(): Promise<BackendOrder[]> {
+  const response = await apiRequest<MyOrdersResponse>("/orders/my", {
+    method: "GET",
+  });
+
+  return response.data.orders;
 }

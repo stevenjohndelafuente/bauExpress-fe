@@ -18,7 +18,7 @@ import {
   type User,
 } from "../data";
 import { fetchProducts } from "../lib/products";
-import { createOrder } from "../lib/orders";
+import { createOrder, fetchMyOrders, type BackendOrder } from "../lib/orders";
 
 const STORAGE_KEY = "baoexpress-demo-v1";
 
@@ -76,6 +76,47 @@ function loadState(): State {
 
 const now = () => new Date().toISOString();
 
+// Convert backend order status into the frontend format.
+function convertOrderStatus(
+  status: BackendOrder["status"],
+): Order["status"] {
+  const statusMap: Record<BackendOrder["status"], Order["status"]> = {
+    TO_PAY: "to_pay",
+    VERIFYING: "verifying",
+    TO_CLAIM: "to_claim",
+    CLAIMED: "claimed",
+    CANCELLED: "cancelled",
+  };
+
+  return statusMap[status];
+}
+
+// Convert a PostgreSQL order into the frontend Order format.
+function convertBackendOrder(
+  backendOrder: BackendOrder,
+  student: User,
+): Order {
+  const orderItems: OrderItem[] = backendOrder.items.map((item) => ({
+    productId: item.productId,
+    name: item.productName,
+    size: item.size || "Standard",
+    qty: item.quantity,
+    price: Number(item.unitPrice),
+    image: catalogImage.get(item.productId) || "",
+  }));
+
+  return {
+  id: backendOrder.id,
+  referenceNo: backendOrder.referenceNo,
+  totalAmount: Number(backendOrder.totalAmount),
+  orderSlipUrl: backendOrder.orderSlipUrl,
+  createdAt: backendOrder.createdAt,
+  student,
+  status: convertOrderStatus(backendOrder.status),
+  items: orderItems,
+  };
+}
+
 function useStoreValue() {
   const [state, setState] = useState<State>(loadState);
   const [toast, setToast] = useState("");
@@ -129,6 +170,58 @@ function useStoreValue() {
       cancelled = true;
     };
   }, []);
+
+  // Fetch the logged-in student's orders from PostgreSQL.
+  useEffect(() => {
+    const currentUser = state.user;
+
+    if (!currentUser) return;
+
+    const loggedInUser: User = currentUser;
+
+    let cancelled = false;
+
+    async function loadMyOrders() {
+      try {
+        const backendOrders = await fetchMyOrders();
+
+        if (cancelled) return;
+
+        const databaseOrders = backendOrders.map((order) =>
+        convertBackendOrder(order, loggedInUser),
+        );
+
+        setState((current) => {
+          // Avoid applying results if another student has logged in.
+          if (
+          current.user?.studentNo !== loggedInUser.studentNo
+          ) {
+          return current;
+          }
+
+          // Remove this student's old locally stored orders.
+          // Preserve orders belonging to other students.
+          const otherOrders = current.orders.filter(
+          (order) =>
+          order.student.studentNo !== loggedInUser.studentNo,
+          );
+
+          return {
+            ...current,
+            orders: [...databaseOrders, ...otherOrders],
+          };
+        });
+      } catch (error) {
+        console.error("Unable to load student orders:", error);
+      }
+    }
+
+    loadMyOrders();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [state.user]);
 
   // Automatically clear notifications.
   useEffect(() => {
@@ -216,11 +309,14 @@ function useStoreValue() {
       });
 
       const order: Order = {
-        id: backendOrder.id,
-        createdAt: backendOrder.createdAt,
-        student: currentUser,
-        status: "to_pay",
-        items: orderItems,
+      id: backendOrder.id,
+      referenceNo: backendOrder.referenceNo,
+      totalAmount: Number(backendOrder.totalAmount),
+      orderSlipUrl: backendOrder.orderSlipUrl,
+      createdAt: backendOrder.createdAt,
+      student: currentUser,
+      status: convertOrderStatus(backendOrder.status),
+      items: orderItems,
       };
 
       // Update the frontend only after the backend confirms success.

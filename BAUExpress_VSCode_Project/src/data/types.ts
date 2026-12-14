@@ -46,20 +46,37 @@ export type OrderItem = {
   image: string;
 };
 
+
 export type Order = {
+  /** Internal database ID (CUID). */
   id: string;
+
+  /** Official BAUExpress order reference (e.g. BEX-20261214-55CB68). */
+  referenceNo?: string;
+
+  /** Actual total amount calculated by the backend. */
+  totalAmount?: number;
+
+  /** URL of the generated PDF order slip, when available. */
+  orderSlipUrl?: string | null;
+
   createdAt: string;
   student: User;
   items: OrderItem[];
   status: OrderStatus;
+
   slipImage?: string;
   uploadedAt?: string;
+
   /** Official receipt number from the cashier, recorded by BAO on verification. */
   orNo?: string;
+
   verifiedAt?: string;
   claimedAt?: string;
+
   /** Set when BAO rejects an uploaded slip; the order goes back to "to_pay". */
   rejectReason?: string;
+
   cancelReason?: string;
 };
 
