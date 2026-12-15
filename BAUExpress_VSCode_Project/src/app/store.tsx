@@ -18,7 +18,18 @@ import {
   type User,
 } from "../data";
 import { fetchProducts } from "../lib/products";
-import { createOrder, fetchMyOrders, type BackendOrder } from "../lib/orders";
+
+import {
+  createOrder,
+  fetchMyOrders,
+  fetchAllStaffOrders,
+  uploadPaymentSlip,
+  type BackendOrder,
+  type BackendStaffOrder,
+} from "../lib/orders";
+
+// Refresh bundled image URLs when loading saved products and orders.
+const catalogImage = new Map(initialProducts.map((p) => [p.id, p.image]));
 
 const STORAGE_KEY = "baoexpress-demo-v1";
 
@@ -37,9 +48,6 @@ const freshState = (): State => ({
   orders: seedOrders,
   products: initialProducts,
 });
-
-// Refresh bundled image URLs when loading saved products and orders.
-const catalogImage = new Map(initialProducts.map((p) => [p.id, p.image]));
 
 const withFreshImages = (s: State): State => ({
   ...s,
@@ -65,6 +73,10 @@ function loadState(): State {
       return withFreshImages({
         ...freshState(),
         ...JSON.parse(raw),
+
+        // Never restore staff access from localStorage.
+        // AdminLayout must verify the backend token instead.
+        staffLoggedIn: false,
       });
     }
   } catch {
@@ -91,6 +103,62 @@ function convertOrderStatus(
   return statusMap[status];
 }
 
+// Convert a staff order, including its actual student and payment information.
+function convertStaffBackendOrder(
+  backendOrder: BackendStaffOrder,
+): Order {
+  const backendStudent = backendOrder.user;
+  const latestPayment = backendOrder.payments[0];
+
+  const campus: User["campus"] =
+    backendStudent.campus === "MANDALUYONG" ||
+    backendStudent.campus === "Mandaluyong"
+      ? "Mandaluyong"
+      : "Pasig";
+
+  const student: User = {
+    id: backendStudent.id,
+    studentNo: backendStudent.studentNo ?? "",
+    firstName: backendStudent.firstName,
+    middleName: backendStudent.middleName ?? "",
+    lastName: backendStudent.lastName,
+    email: backendStudent.email,
+    campus,
+    college: backendStudent.college ?? "",
+    program: backendStudent.program ?? "",
+    role: backendStudent.role,
+  };
+
+  const items: OrderItem[] = backendOrder.items.map((item) => ({
+    productId: item.productId,
+    name: item.productName,
+    size: item.size === "Standard" ? "" : item.size || "",
+    qty: item.quantity,
+    price: Number(item.unitPrice),
+    image: catalogImage.get(item.productId) || "",
+  }));
+
+  return {
+    id: backendOrder.id,
+    referenceNo: backendOrder.referenceNo,
+    totalAmount: Number(backendOrder.totalAmount),
+    orderSlipUrl: backendOrder.orderSlipUrl,
+    createdAt: backendOrder.createdAt,
+    student,
+    status: convertOrderStatus(backendOrder.status),
+    items,
+    slipImage: latestPayment?.imageUrl,
+    paymentSubmissionId: latestPayment?.id,
+    uploadedAt: latestPayment?.submittedAt,
+    orNo: latestPayment?.orNo ?? undefined,
+    verifiedAt: latestPayment?.reviewedAt ?? undefined,
+    rejectReason:
+      latestPayment?.status === "REJECTED"
+        ? latestPayment.remarks ?? undefined
+        : undefined,
+  };
+}
+
 // Convert a PostgreSQL order into the frontend Order format.
 function convertBackendOrder(
   backendOrder: BackendOrder,
@@ -99,23 +167,55 @@ function convertBackendOrder(
   const orderItems: OrderItem[] = backendOrder.items.map((item) => ({
     productId: item.productId,
     name: item.productName,
-    size: item.size || "Standard",
+    size: item.size === "Standard" ? "" : item.size || "",
     qty: item.quantity,
     price: Number(item.unitPrice),
     image: catalogImage.get(item.productId) || "",
   }));
 
+  // Get the latest payment submission returned by the backend.
+  const latestPayment = backendOrder.payments?.[0];
+
   return {
-  id: backendOrder.id,
-  referenceNo: backendOrder.referenceNo,
-  totalAmount: Number(backendOrder.totalAmount),
-  orderSlipUrl: backendOrder.orderSlipUrl,
-  createdAt: backendOrder.createdAt,
-  student,
-  status: convertOrderStatus(backendOrder.status),
-  items: orderItems,
+    id: backendOrder.id,
+    referenceNo: backendOrder.referenceNo,
+    totalAmount: Number(backendOrder.totalAmount),
+    orderSlipUrl: backendOrder.orderSlipUrl,
+    createdAt: backendOrder.createdAt,
+    student,
+    status: convertOrderStatus(backendOrder.status),
+    items: orderItems,
+
+    // Payment information for the student's order history.
+    slipImage: latestPayment?.imageUrl,
+    paymentSubmissionId: latestPayment?.id,
+    uploadedAt: latestPayment?.submittedAt,
+    orNo: latestPayment?.orNo ?? undefined,
+    verifiedAt: latestPayment?.reviewedAt ?? undefined,
+
+    // Show the rejection reason only when the latest payment was rejected.
+    rejectReason:
+      latestPayment?.status === "REJECTED"
+        ? latestPayment.remarks ?? undefined
+        : undefined,
   };
 }
+
+const withFreshImagesForState = (s: State): State => ({
+  ...s,
+  products: s.products.map((p) => ({
+    ...p,
+    image: catalogImage.get(p.id) ?? p.image,
+  })),
+  orders: s.orders.map((o) => ({
+    ...o,
+    items: o.items.map((i) => ({
+      ...i,
+      image: catalogImage.get(i.productId) ?? i.image,
+    })),
+    slipImage: o.slipImage?.startsWith("blob:") ? undefined : o.slipImage,
+  })),
+});
 
 function useStoreValue() {
   const [state, setState] = useState<State>(loadState);
@@ -188,22 +288,22 @@ function useStoreValue() {
         if (cancelled) return;
 
         const databaseOrders = backendOrders.map((order) =>
-        convertBackendOrder(order, loggedInUser),
+          convertBackendOrder(order, loggedInUser),
         );
 
         setState((current) => {
           // Avoid applying results if another student has logged in.
           if (
-          current.user?.studentNo !== loggedInUser.studentNo
+            current.user?.studentNo !== loggedInUser.studentNo
           ) {
-          return current;
+            return current;
           }
 
           // Remove this student's old locally stored orders.
           // Preserve orders belonging to other students.
           const otherOrders = current.orders.filter(
-          (order) =>
-          order.student.studentNo !== loggedInUser.studentNo,
+            (order) =>
+              order.student.studentNo !== loggedInUser.studentNo,
           );
 
           return {
@@ -256,8 +356,11 @@ function useStoreValue() {
         variants: p.variants.map((v) => {
           const qty = items
             .filter(
-              (i) => i.productId === p.id && i.size === v.size,
-            )
+            (i) =>
+            i.productId === p.id &&
+            (i.size === v.size ||
+            (i.size === "" && v.size === "Standard")),
+          )
             .reduce((n, i) => n + i.qty, 0);
 
           return qty
@@ -301,7 +404,7 @@ function useStoreValue() {
           productId: item.productId,
           code: product?.code,
           name: item.productName,
-          size: item.size || "Standard",
+          size: item.size === "Standard" ? "" : item.size || "",
           qty: item.quantity,
           price: Number(item.unitPrice),
           image: product?.image || "",
@@ -309,14 +412,14 @@ function useStoreValue() {
       });
 
       const order: Order = {
-      id: backendOrder.id,
-      referenceNo: backendOrder.referenceNo,
-      totalAmount: Number(backendOrder.totalAmount),
-      orderSlipUrl: backendOrder.orderSlipUrl,
-      createdAt: backendOrder.createdAt,
-      student: currentUser,
-      status: convertOrderStatus(backendOrder.status),
-      items: orderItems,
+        id: backendOrder.id,
+        referenceNo: backendOrder.referenceNo,
+        totalAmount: Number(backendOrder.totalAmount),
+        orderSlipUrl: backendOrder.orderSlipUrl,
+        createdAt: backendOrder.createdAt,
+        student: currentUser,
+        status: convertOrderStatus(backendOrder.status),
+        items: orderItems,
       };
 
       // Update the frontend only after the backend confirms success.
@@ -394,13 +497,22 @@ function useStoreValue() {
       // ---- Orders (student) ----
       placeOrder,
 
-      uploadSlip: (id: string, slipImage: string) =>
+      uploadSlip: async (id: string, file: File) => {
+        if (!state.user) {
+          throw new Error("Please log in before uploading a payment slip.");
+        }
+
+        // Upload the actual image to the backend.
+        const submission = await uploadPaymentSlip(id, file);
+
+        // Update the frontend only after the backend confirms success.
         updateOrder(id, {
           status: "verifying",
-          slipImage,
-          uploadedAt: now(),
+          uploadedAt: submission.submittedAt,
+          slipImage: undefined,
           rejectReason: undefined,
-        }),
+        });
+      },
 
       cancelOrder: (id: string, reason: string) =>
         patch((s) => {
@@ -422,9 +534,21 @@ function useStoreValue() {
           };
         }),
 
-      // ---- BAO staff ----
+      // ---- BAU staff ----
       loginStaff: () =>
         patch(() => ({ staffLoggedIn: true })),
+
+      loadStaffOrders: async () => {
+        const backendOrders = await fetchAllStaffOrders();
+
+        const databaseOrders = backendOrders.map(
+          convertStaffBackendOrder,
+        );
+
+        patch(() => ({
+          orders: databaseOrders,
+        }));
+      },
 
       logoutStaff: () =>
         patch(() => ({ staffLoggedIn: false })),

@@ -1,4 +1,3 @@
-
 import { Minus, Plus, ShoppingCart, Trash2, X } from "lucide-react";
 import { btn, CodeTag } from "../../../components/ui";
 import type { CartItem, Product } from "../../../data";
@@ -79,7 +78,11 @@ export default function CartDrawer({
 
                   <div className="truncate font-bold">{r.p.name}</div>
 
-                  <div className="text-sm text-muted">Size: {r.size}</div>
+                  {r.p.category !== "Book" && (
+                    <div className="text-sm text-muted">
+                      Size: {r.size}
+                    </div>
+                  )}
 
                   <div className="mt-2 flex items-center justify-between">
                     <div className="flex items-center rounded border border-line">

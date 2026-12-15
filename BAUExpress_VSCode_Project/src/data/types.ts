@@ -66,6 +66,7 @@ export type Order = {
   status: OrderStatus;
 
   slipImage?: string;
+  paymentSubmissionId?: string;
   uploadedAt?: string;
 
   /** Official receipt number from the cashier, recorded by BAO on verification. */

@@ -1,4 +1,5 @@
-import { useState } from "react";
+
+import { useEffect, useState } from "react";
 import {
   Navigate,
   NavLink,
@@ -8,20 +9,37 @@ import {
   useOutletContext,
   useSearchParams,
 } from "react-router";
-import { LayoutDashboard, ClipboardList, PackageCheck, Boxes, LogOut } from "lucide-react";
+
+import {
+  LayoutDashboard,
+  ClipboardList,
+  PackageCheck,
+  Boxes,
+  LogOut,
+} from "lucide-react";
+
 import { useStore } from "../app/store";
 import { Logo } from "../components/ui";
-import type { Campus, Order } from "../data";
-import OrderPanel, { type AdminActions } from "../pages/admin/components/OrderPanel";
+import type { Campus, Order, User } from "../data";
+
+import OrderPanel, {
+  type AdminActions,
+} from "../pages/admin/components/OrderPanel";
+
+import { getCurrentUser } from "../lib/auth";
+import { clearAuthToken } from "../lib/api";
+
+import {
+  approveStaffPayment,
+  rejectStaffPayment,
+  claimStaffOrder,
+} from "../lib/orders";
 
 export type CampusFilter = "All" | Campus;
 
-/** Shared with every admin page through <Outlet context>. Read it with useAdmin(). */
 type AdminContext = {
   campus: CampusFilter;
-  /** Orders filtered by the campus switch in the top bar. */
   orders: Order[];
-  /** Opens the order panel by adding ?order=<id> to the current URL. */
   openOrder: (id: string) => void;
 };
 
@@ -46,47 +64,147 @@ export default function AdminLayout() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [campus, setCampus] = useState<CampusFilter>("All");
 
-  if (!store.staffLoggedIn) return <Navigate to="/admin/login" replace />;
+  const [campus, setCampus] = useState<CampusFilter>("All");
+  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [staffVerified, setStaffVerified] = useState(false);
+  const [staffUser, setStaffUser] = useState<User | null>(null);
+
+  // Validate the staff session using the backend.
+  useEffect(() => {
+    let active = true;
+
+    const verifyStaffSession = async () => {
+      try {
+        const user = await getCurrentUser();
+
+        if (user.role !== "STAFF") {
+          throw new Error("This account is not authorized for the admin panel.");
+        }
+
+        if (!active) return;
+
+        setStaffUser(user);
+        store.loginStaff();
+        setStaffVerified(true);
+
+        // Load actual student orders from PostgreSQL.
+        try {
+          await store.loadStaffOrders();
+        } catch (error) {
+          console.error("Unable to load BAO orders:", error);
+          store.notify("Unable to load orders. Please refresh the page.");
+        }
+      } catch {
+        clearAuthToken();
+        store.logoutStaff();
+
+        if (active) {
+          setStaffVerified(false);
+          navigate("/admin/login", { replace: true });
+        }
+      } finally {
+        if (active) {
+          setCheckingAuth(false);
+        }
+      }
+    };
+
+    verifyStaffSession();
+
+    return () => {
+      active = false;
+    };
+  }, [navigate]);
 
   const orders =
-    campus === "All" ? store.orders : store.orders.filter((o) => o.student.campus === campus);
+    campus === "All"
+      ? store.orders
+      : store.orders.filter((o) => o.student.campus === campus);
+
   const badges: Record<string, number> = {
     "/admin/orders": orders.filter((o) => o.status === "verifying").length,
     "/admin/claim": orders.filter((o) => o.status === "to_claim").length,
     "/admin/inventory": store.products.reduce(
       (n, p) => n + p.variants.filter((v) => v.stock <= 5).length,
-      0,
+      0
     ),
   };
 
   const openId = params.get("order");
+
   const openOrder = (id: string) =>
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set("order", id);
       return next;
     });
+
   const closeOrder = () =>
     setParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete("order");
       return next;
     });
+
   const open = openId ? store.findOrder(openId) : undefined;
 
+  // BAO staff actions
   const actions: AdminActions = {
-    approve: (id, orNo) => (
-      store.approvePayment(id, orNo),
-      store.notify("Payment verified. Student notified.")
+    approve: async (id, orNo) => {
+      // Save approval to PostgreSQL.
+      await approveStaffPayment(id, orNo);
+
+      // Reload orders after successful approval.
+      try {
+        await store.loadStaffOrders();
+      } catch (error) {
+        console.error("Unable to refresh orders after approval:", error);
+        store.notify("Payment approved, but orders could not refresh. Please reload.");
+        return;
+      }
+
+      store.notify("Payment verified successfully.");
+    },
+
+    reject: async (id, reason) => {
+      // Save rejection to PostgreSQL.
+      await rejectStaffPayment(id, reason);
+
+      // Reload orders after successful rejection.
+      try {
+        await store.loadStaffOrders();
+      } catch (error) {
+        console.error("Unable to refresh orders after rejection:", error);
+        store.notify("Payment rejected, but orders could not refresh. Please reload.");
+        return;
+      }
+
+      store.notify("Slip rejected. Student can upload a replacement.");
+    },
+
+    // Save claiming to PostgreSQL.
+    claim: async (id) => {
+      await claimStaffOrder(id);
+
+      try {
+        await store.loadStaffOrders();
+      } catch (error) {
+        console.error("Unable to refresh orders after claiming:", error);
+        store.notify(
+          "Order claimed successfully, but the dashboard could not refresh. Please reload."
+        );
+        return;
+      }
+
+      store.notify("Items released. Order successfully claimed.");
+      },
+
+    // Existing cancellation behavior remains unchanged for now.
+    cancel: (id, r) => (
+      store.cancelOrder(id, r),
+      store.notify("Order cancelled. Stock returned.")
     ),
-    reject: (id, r) => (
-      store.rejectSlip(id, r),
-      store.notify("Slip rejected. Student asked to re-upload.")
-    ),
-    claim: (id) => (store.markClaimed(id), store.notify("Items released. Order completed.")),
-    cancel: (id, r) => (store.cancelOrder(id, r), store.notify("Order cancelled. Stock returned.")),
   };
 
   const today = new Date().toLocaleDateString("en-PH", {
@@ -95,6 +213,34 @@ export default function AdminLayout() {
     day: "numeric",
     year: "numeric",
   });
+
+  const staffName = staffUser
+    ? `${staffUser.firstName} ${staffUser.lastName}`
+    : "BAO Staff";
+
+  const staffInitials = staffUser
+    ? `${staffUser.firstName.charAt(0)}${staffUser.lastName.charAt(0)}`
+    : "BS";
+
+  // Do not render the admin panel while authentication is being checked.
+  if (checkingAuth) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-[#E8EFFF]">
+        <div className="text-center">
+          <div className="font-bold text-rtu-navy">
+            Verifying staff account...
+          </div>
+          <p className="mt-1 text-sm text-muted">
+            Please wait while we check your session.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!staffVerified) {
+    return <Navigate to="/admin/login" replace />;
+  }
 
   return (
     <div className="flex min-h-screen bg-[#E8EFFF]">
@@ -105,22 +251,33 @@ export default function AdminLayout() {
             Admin panel
           </span>
         </div>
+
         <nav className="flex-1 space-y-1 p-3">
           {nav.map(({ to, label, icon: Icon, end }) => {
             const badge = badges[to] ?? 0;
+
             return (
               <NavLink
                 key={to}
                 to={to}
                 end={end}
                 className={({ isActive }) =>
-                  `flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-bold ${isActive ? "bg-rtu-sky text-rtu-blue" : "text-muted hover:bg-paper hover:text-ink"}`
+                  `flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-bold ${
+                    isActive
+                      ? "bg-rtu-sky text-rtu-blue"
+                      : "text-muted hover:bg-paper hover:text-ink"
+                  }`
                 }
               >
                 <Icon size={18} /> {label}
+
                 {badge > 0 && (
                   <span
-                    className={`ml-auto rounded-full px-1.5 text-[11px] ${to === "/admin/inventory" ? "bg-red-50 text-red-600" : "bg-rtu-gold text-rtu-navy"}`}
+                    className={`ml-auto rounded-full px-1.5 text-[11px] ${
+                      to === "/admin/inventory"
+                        ? "bg-red-50 text-red-600"
+                        : "bg-rtu-gold text-rtu-navy"
+                    }`}
                   >
                     {badge}
                   </span>
@@ -129,21 +286,24 @@ export default function AdminLayout() {
             );
           })}
         </nav>
+
         <div className="border-t border-line p-3">
           <div className="flex items-center gap-2.5 px-2 py-2">
             <div className="grid h-9 w-9 place-items-center rounded-full bg-rtu-gold font-display text-sm font-bold text-rtu-navy">
-              LB
+              {staffInitials.toUpperCase()}
             </div>
+
             <div className="min-w-0 text-sm leading-tight">
-              <div className="truncate font-bold">Lorna Bautista</div>
+              <div className="truncate font-bold">{staffName}</div>
               <div className="text-xs text-muted">BAO Staff</div>
             </div>
           </div>
+
           <button
             onClick={() => {
-              // Leave the protected page first so the login guard doesn't kick in.
-              navigate("/");
+              clearAuthToken();
               store.logoutStaff();
+              navigate("/", { replace: true });
               store.notify("Logged out of admin panel");
             }}
             className="mt-1 flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-sm font-bold text-muted hover:bg-red-50 hover:text-red-600"
@@ -161,18 +321,26 @@ export default function AdminLayout() {
             </h1>
             <div className="text-xs text-muted">{today}</div>
           </div>
+
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted">Campus:</span>
+
             <div className="flex rounded-md border border-line bg-paper p-0.5">
-              {(["All", "Pasig", "Mandaluyong"] as CampusFilter[]).map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setCampus(c)}
-                  className={`cursor-pointer rounded px-3 py-1 font-bold ${campus === c ? "bg-white text-rtu-blue shadow-sm" : "text-muted hover:text-ink"}`}
-                >
-                  {c}
-                </button>
-              ))}
+              {(["All", "Pasig", "Mandaluyong"] as CampusFilter[]).map(
+                (c) => (
+                  <button
+                    key={c}
+                    onClick={() => setCampus(c)}
+                    className={`cursor-pointer rounded px-3 py-1 font-bold ${
+                      campus === c
+                        ? "bg-white text-rtu-blue shadow-sm"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {c}
+                  </button>
+                )
+              )}
             </div>
           </div>
         </header>
@@ -182,7 +350,14 @@ export default function AdminLayout() {
         </main>
       </div>
 
-      {open && <OrderPanel key={open.id} order={open} actions={actions} onClose={closeOrder} />}
+      {open && (
+        <OrderPanel
+          key={open.id}
+          order={open}
+          actions={actions}
+          onClose={closeOrder}
+        />
+      )}
     </div>
   );
 }

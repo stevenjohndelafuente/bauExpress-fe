@@ -25,10 +25,16 @@ export default function OrderModal({
   onAddToCart: (size: string, qty: number) => void;
   onCheckout: (size: string, qty: number) => Promise<void>;
 }) {
+  const isBook = p.category === "Book";
+
   const firstAvailable = p.variants.find((v) => v.stock > 0);
 
   const [size, setSize] = useState(
-    p.variants.length === 1 ? (firstAvailable?.size ?? "") : "",
+    isBook
+      ? firstAvailable?.size ?? ""
+      : p.variants.length === 1
+        ? (firstAvailable?.size ?? "")
+        : "",
   );
 
   const [qty, setQty] = useState(1);
@@ -74,7 +80,9 @@ export default function OrderModal({
         className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-xl bg-white sm:rounded-xl"
       >
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <h3 className="text-lg font-bold">Choose size &amp; quantity</h3>
+          <h3 className="text-lg font-bold">
+            {isBook ? "Order quantity" : "Choose size & quantity"}
+          </h3>
 
           <button
             onClick={handleClose}
@@ -107,48 +115,59 @@ export default function OrderModal({
 
             <div className="text-xs text-muted">
               {v
-                ? `Price for size ${v.size}`
+                ? isBook
+                  ? "Book price"
+                  : `Price for size ${v.size}`
                 : "Select a size to see the exact price"}
             </div>
 
-            <div className="mt-5">
-              <div className="mb-2 flex items-center justify-between text-sm">
-                <b>{p.variants.length > 1 ? "Size" : "Type"}</b>
+            {!isBook && (
+              <div className="mt-5">
+                <div className="mb-2 flex items-center justify-between text-sm">
+                  <b>{p.variants.length > 1 ? "Size" : "Type"}</b>
 
-                {p.variants.length > 1 && (
-                  <span className="text-xs text-muted">
-                    Not sure? Ask BAO for a fitting.
-                  </span>
-                )}
+                  {p.variants.length > 1 && (
+                    <span className="text-xs text-muted">
+                      Not sure? Ask BAO for a fitting.
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {p.variants.map((x) => (
+                    <button
+                      key={x.size}
+                      disabled={x.stock === 0 || isCheckingOut}
+                      onClick={() => {
+                        setSize(x.size);
+                        setQty(1);
+                        setCheckoutError("");
+                      }}
+                      className={`relative cursor-pointer rounded-md border px-2 py-2 text-center text-sm disabled:cursor-not-allowed disabled:bg-paper disabled:text-muted/60 ${
+                        size === x.size
+                          ? "border-rtu-blue bg-rtu-sky font-bold text-rtu-blue"
+                          : "border-line hover:border-rtu-blue/50"
+                      }`}
+                    >
+                      {x.size}
+
+                      <div className="text-[10px] font-normal">
+                        {x.stock === 0
+                          ? "Sold out"
+                          : peso(x.price).replace(".00", "")}
+                      </div>
+
+                      {size === x.size && (
+                        <Check
+                          size={12}
+                          className="absolute right-1 top-1"
+                        />
+                      )}
+                    </button>
+                  ))}
+                </div>
               </div>
-
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {p.variants.map((x) => (
-                  <button
-                    key={x.size}
-                    disabled={x.stock === 0 || isCheckingOut}
-                    onClick={() => {
-                      setSize(x.size);
-                      setQty(1);
-                      setCheckoutError("");
-                    }}
-                    className={`relative cursor-pointer rounded-md border px-2 py-2 text-center text-sm disabled:cursor-not-allowed disabled:bg-paper disabled:text-muted/60 ${size === x.size ? "border-rtu-blue bg-rtu-sky font-bold text-rtu-blue" : "border-line hover:border-rtu-blue/50"}`}
-                  >
-                    {x.size}
-
-                    <div className="text-[10px] font-normal">
-                      {x.stock === 0
-                        ? "Sold out"
-                        : peso(x.price).replace(".00", "")}
-                    </div>
-
-                    {size === x.size && (
-                      <Check size={12} className="absolute right-1 top-1" />
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
             <div className="mt-5 flex items-center justify-between">
               <b className="text-sm">Quantity</b>
@@ -187,7 +206,11 @@ export default function OrderModal({
 
               <div className="flex justify-between">
                 <span className="text-muted">
-                  {v ? `${p.name} (${v.size})` : "No size selected"}
+                  {v
+                    ? isBook
+                      ? p.name
+                      : `${p.name} (${v.size})`
+                    : "No size selected"}
                 </span>
 
                 <span>{v ? `${peso(v.price)} × ${qty}` : "—"}</span>
