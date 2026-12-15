@@ -252,7 +252,7 @@ export default function OrderPanel({
                 </section>
               )}
 
-              {/* BAO actions */}
+              {/* BAU actions */}
               <ActionBox
                 order={o}
                 actions={actions}
@@ -626,7 +626,7 @@ function ActionBox({
               o.id,
               isOverdue(o)
                 ? "Not paid within 3 days"
-                : "Cancelled by BAO"
+                : "Cancelled by BAU"
             );
             onDone();
           }}

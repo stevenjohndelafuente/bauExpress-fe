@@ -59,7 +59,10 @@ export default function AdminLoginPage() {
           onSubmit={onSubmit}
           className="rounded-lg border border-line border-t-4 border-t-rtu-gold bg-white p-7"
         >
+          <div className="-ml-[20px]">
+
           <Logo />
+          </div>
 
           <div className="mt-6 flex items-center gap-2">
             <ShieldCheck size={20} className="text-rtu-blue" />
@@ -69,7 +72,7 @@ export default function AdminLoginPage() {
           </div>
 
           <p className="mt-1 text-sm text-muted">
-            For BAO personnel only. Accounts are given by the office head.
+            For BAU personnel only. Accounts are given by the office head.
           </p>
 
           <div className="mt-6 grid gap-4">

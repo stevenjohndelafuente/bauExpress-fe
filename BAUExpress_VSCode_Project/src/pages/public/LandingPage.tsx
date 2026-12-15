@@ -10,8 +10,8 @@ const stepNotes = [
   "Pick your items and sizes, then check out to get your order slip.",
   "Print the slip and pay at the RTU cashier. They will stamp it.",
   "Take a photo of the stamped slip and upload it in your account.",
-  "BAO checks your uploaded slip and confirms your payment.",
-  "Go to the BAO office and claim your items. No long lines!",
+  "BAU checks your uploaded slip and confirms your payment.",
+  "Go to the BAU office and claim your items. No long lines!",
 ];
 
 export default function LandingPage() {
@@ -31,7 +31,7 @@ export default function LandingPage() {
               onClick={onStaff}
               className="hidden cursor-pointer px-2 text-xs font-bold text-muted hover:text-rtu-blue sm:block"
             >
-              BAO Staff
+              BAU Staff
             </button>
             <span className="hidden h-5 w-px bg-line sm:block" />
             <button onClick={onLogin} className={btn.ghost + " !text-rtu-navy"}>
@@ -58,8 +58,8 @@ export default function LandingPage() {
             </span>
           </h1>
           <p className="mt-5 max-w-lg text-lg text-muted">
-            BAOExpress is the online ordering system of the RTU Business Administration Office.
-            Order online, pay at the cashier, and just claim your items at BAO.
+            BAUExpress is the online ordering system of the RTU Business Administration Office.
+            Order online, pay at the cashier, and just claim your items at BAU.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <button onClick={onSignup} className={btn.primary + " px-6 py-3 text-base"}>
@@ -70,7 +70,7 @@ export default function LandingPage() {
             </button>
           </div>
           <div className="mt-6 flex items-center gap-2 text-sm text-muted">
-            <Clock size={15} /> BAO office hours: Mon–Fri, 8:00 AM – 5:00 PM
+            <Clock size={15} /> BAU office hours: Mon–Fri, 8:00 AM – 5:00 PM
           </div>
         </div>
 
@@ -135,7 +135,7 @@ export default function LandingPage() {
       <footer className="bg-rtu-navy text-white/70">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-sm">
           <span>
-            © 2025 BAOExpress · Rizal Technological University ·{" "}
+            © 2026 BAUExpress · Rizal Technological University ·{" "}
             <button
               onClick={() => {
                 resetDemo();

@@ -46,12 +46,12 @@ function AuthShell({ mode }: { mode: "signup" | "login" }) {
         <div className="relative">
           <h2 className="text-4xl font-extrabold leading-tight">
             {mode === "signup"
-              ? "One account for all your BAO orders."
+              ? "One account for all your BAU orders."
               : "Welcome back, Iskolar!"}
           </h2>
 
           <p className="mt-4 text-white/75">
-            Use your RTU student number so the BAO staff can match your order
+            Use your RTU student number so the BAU staff can match your order
             slip when you claim your items.
           </p>
         </div>
