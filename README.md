@@ -3,7 +3,7 @@ The BAUExpress system is a web-based ordering and management platform developed 
 particularly uniforms and books. It allows students to browse available products, select their preferred sizes or variants, place orders, and monitor their transactions through an online platform.
 
 ## Technical Documentation
-https://github.com/stevenjohndelafuente/bauExpress-fe/blob/main/Technical%20Documentation.pdf
+https://github.com/stevenjohndelafuente/bauExpress-fe/tree/main/docs
 
 ## Video Walkthrough
 
