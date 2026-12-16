@@ -9,7 +9,7 @@ https://github.com/stevenjohndelafuente/bauExpress-fe/tree/main/docs
 https://drive.google.com/drive/folders/1VjBxnVYiPRQFKeNRVVOrlx7WXdxar392?usp=sharing
 
 ## Video Walkthrough
-
+https://drive.google.com/drive/folders/1m0ljdYmpk5DVi6lgCJx12YFkGqrLq9qO?usp=drive_link
 ## BAUExpress Live Demo app
 https://bau-express.vercel.app/
 
