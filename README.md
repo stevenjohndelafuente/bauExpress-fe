@@ -5,6 +5,9 @@ particularly uniforms and books. It allows students to browse available products
 ## Technical Documentation
 https://github.com/stevenjohndelafuente/bauExpress-fe/tree/main/docs
 
+## PRESENTATION PDF
+https://drive.google.com/drive/folders/1VjBxnVYiPRQFKeNRVVOrlx7WXdxar392?usp=sharing
+
 ## Video Walkthrough
 
 ## BAUExpress Live Demo app
