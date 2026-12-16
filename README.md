@@ -10,7 +10,8 @@ https://drive.google.com/drive/folders/1VjBxnVYiPRQFKeNRVVOrlx7WXdxar392?usp=sha
 
 ## Video Walkthrough
 https://drive.google.com/drive/folders/1m0ljdYmpk5DVi6lgCJx12YFkGqrLq9qO?usp=drive_link
-## BAUExpress Live Demo app
+
+## BAUExpress Live Demo Website
 https://bau-express.vercel.app/
 
 # BAUExpress — Local Setup Guide
